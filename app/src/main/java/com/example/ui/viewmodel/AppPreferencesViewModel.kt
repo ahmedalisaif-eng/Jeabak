@@ -17,11 +17,23 @@ class AppPreferencesViewModel(
     private val repository: UserPreferencesRepository
 ) : ViewModel() {
 
-    val preferences: StateFlow<UserPreferences> = repository.preferencesFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = UserPreferences()
-    )
+    private val _preferencesLoaded = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val preferencesLoaded: StateFlow<Boolean> = _preferencesLoaded
+
+    val preferences: StateFlow<UserPreferences> = repository.preferencesFlow
+        .let { flow ->
+            kotlinx.coroutines.flow.flow {
+                flow.collect {
+                    _preferencesLoaded.value = true
+                    emit(it)
+                }
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = UserPreferences()
+        )
 
     fun toggleLanguage() {
         viewModelScope.launch {

@@ -154,11 +154,11 @@ data class CloudTransaction(
 fun PersonItem.toFirestoreCreateMap(): Map<String, Any> = mapOf(
     "userId" to userId,
     "ledgerType" to ledgerType.name,
-    "name" to name.take(100),
-    "phone" to phone?.takeIf { it.isNotBlank() }?.take(30),
+    "name" to name.trim().ifBlank { "Unnamed" }.take(100),
+    "phone" to phone?.trim()?.takeIf { it.isNotBlank() }?.take(30),
     "relationshipType" to relationshipType.name,
-    "creditLimitMinor" to creditLimitMinor,
-    "notes" to notes?.takeIf { it.isNotBlank() }?.take(500),
+    "creditLimitMinor" to creditLimitMinor?.coerceAtLeast(0L),
+    "notes" to notes?.trim()?.takeIf { it.isNotBlank() }?.take(500),
     "archived" to archived,
     "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp()
@@ -170,31 +170,40 @@ fun DebtItem.toFirestoreCreateMap(): Map<String, Any> = mapOf(
     "ledgerType" to ledgerType.name,
     "personId" to personId,
     "direction" to direction.name,
-    "title" to title.take(140),
-    "principalMinor" to principalMinor,
-    "remainingMinor" to remainingMinor,
+    "title" to title.trim().ifBlank { "Debt" }.take(140),
+    "principalMinor" to principalMinor.coerceAtLeast(1L),
+    "remainingMinor" to remainingMinor.coerceIn(0L, principalMinor.coerceAtLeast(1L)),
     "status" to status.name,
     "dueDateMillis" to dueDateMillis?.takeIf { it > 0L },
-    "notes" to notes?.takeIf { it.isNotBlank() }?.take(500),
+    "notes" to notes?.trim()?.takeIf { it.isNotBlank() }?.take(500),
     "hasInstallments" to hasInstallments,
     "createdAt" to FieldValue.serverTimestamp(),
     "updatedAt" to FieldValue.serverTimestamp()
 ).filterValues { it != null } as Map<String, Any>
 
 @Suppress("UNCHECKED_CAST")
-fun TransactionItem.toFirestoreCreateMap(): Map<String, Any> = mapOf(
-    "userId" to userId,
-    "ledgerType" to ledgerType.name,
-    "personId" to personId,
-    "debtId" to debtId,
-    "type" to type.name,
-    "amountMinor" to amountMinor,
-    "paymentMethod" to paymentMethod.name,
-    "balanceAfterMinor" to balanceAfterMinor,
-    "referenceCode" to referenceCode.take(32),
-    "notes" to notes?.takeIf { it.isNotBlank() }?.take(500),
-    "occurredAtMillis" to occurredAtMillis.coerceAtLeast(1L),
-    "reversed" to reversed,
-    "createdAt" to FieldValue.serverTimestamp(),
-    "updatedAt" to FieldValue.serverTimestamp()
-).filterValues { it != null } as Map<String, Any>
+fun TransactionItem.toFirestoreCreateMap(): Map<String, Any> {
+    val safeRef = referenceCode.trim().let { raw ->
+        when {
+            raw.length >= 2 -> raw.take(32)
+            raw.isEmpty() -> "TX-00"
+            else -> "TX-$raw"
+        }
+    }
+    return mapOf(
+        "userId" to userId,
+        "ledgerType" to ledgerType.name,
+        "personId" to personId,
+        "debtId" to debtId,
+        "type" to type.name,
+        "amountMinor" to amountMinor.coerceAtLeast(1L),
+        "paymentMethod" to paymentMethod.name,
+        "balanceAfterMinor" to balanceAfterMinor.coerceAtLeast(0L),
+        "referenceCode" to safeRef,
+        "notes" to notes?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+        "occurredAtMillis" to occurredAtMillis.coerceAtLeast(1L),
+        "reversed" to reversed,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null } as Map<String, Any>
+}

@@ -653,7 +653,7 @@ class LedgerViewModel(
         viewModelScope.launch {
             if (!_cloudSyncEnabled.value) return@launch
             _isSyncing.value = true
-            remote.upsertUserProfile(
+            val profileRes = remote.upsertUserProfile(
                 userId = currentUserId,
                 displayName = currentUserName,
                 email = currentUserEmail,
@@ -664,13 +664,14 @@ class LedgerViewModel(
             val engine = syncQueueEngine
             if (engine != null) {
                 val report = engine.processQueueAndPull(currentUserId, _cloudSyncEnabled.value)
-                _lastSyncError.value = report.lastError
-                if (report.failed == 0 && !report.skippedOfflineOrSignedOut) {
+                _lastSyncError.value = report.lastError ?: profileRes.exceptionOrNull()?.localizedMessage
+                if (report.failed == 0 && profileRes.isSuccess && !report.skippedOfflineOrSignedOut) {
                     onSyncCompletedAt?.invoke(System.currentTimeMillis())
                 }
             } else {
                 val pushRes = repository.syncPending(currentUserId)
                 _lastSyncError.value = pushRes.exceptionOrNull()?.localizedMessage
+                    ?: profileRes.exceptionOrNull()?.localizedMessage
             }
             _isSyncing.value = false
         }
@@ -1384,7 +1385,16 @@ class LedgerViewModel(
     }
 
     fun syncNow() {
-        if (isLocalOnly || !_cloudSyncEnabled.value) return
+        if (isLocalOnly) return
+        if (!_cloudSyncEnabled.value) {
+            val msg = if (_languageTag.value == "ar") {
+                "المزامنة السحابية معطلة. فعّلها من إعدادات السحابة للمتابعة."
+            } else {
+                "Cloud sync is disabled. Enable it in Cloud Sync settings to sync."
+            }
+            _feedback.tryEmit(UiFeedback.Failure(msg))
+            return
+        }
         viewModelScope.launch {
             _isSyncing.value = true
             val engine = syncQueueEngine

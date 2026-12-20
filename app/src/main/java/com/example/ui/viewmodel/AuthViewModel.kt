@@ -22,7 +22,7 @@ class AuthViewModel(
 
     val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow().stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.Eagerly,
         initialValue = Firebase.auth.currentUser
     )
 
@@ -34,21 +34,21 @@ class AuthViewModel(
 
     private var silentSignInAttempted = false
 
-    fun attemptSilentSignInOnce(context: Context) {
-        if (silentSignInAttempted || currentUser.value != null) return
+    fun attemptSilentSignInOnce(context: Context, localOnlyMode: Boolean = false) {
+        if (silentSignInAttempted || localOnlyMode || currentUser.value != null) return
         silentSignInAttempted = true
         viewModelScope.launch {
             authManager.attemptAutoSignIn(context)
         }
     }
 
-    fun signInWithGoogle(context: Context) {
+    fun signInWithGoogle(context: Context, isArabic: Boolean = true) {
         if (_authBusy.value) return
         viewModelScope.launch {
             _authBusy.value = true
             _authError.value = null
-            when (val result = authManager.signInWithGoogle(context)) {
-                is AuthActionResult.Success -> Unit
+            when (val result = authManager.signInWithGoogle(context, isArabic)) {
+                is AuthActionResult.Success -> _authError.value = null
                 AuthActionResult.Cancelled -> Unit
                 is AuthActionResult.Error -> _authError.value = result.message
             }

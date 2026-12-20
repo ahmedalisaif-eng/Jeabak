@@ -961,7 +961,12 @@ class LedgerRepository(
             val txs = dao.getAllTransactionsOnce(userId).map { it.toDomain() }
             for (tx in txs) {
                 if (tx.syncStatus != SyncStatus.SYNCED) {
-                    if (remote.pushTransactionCreate(tx).isSuccess) {
+                    val txOk = if (tx.reversed) {
+                        remote.pushTransactionReverse(tx).isSuccess
+                    } else {
+                        remote.pushTransactionCreate(tx).isSuccess
+                    }
+                    if (txOk) {
                         dao.updateTransactionSyncStatus(tx.id, SyncStatus.SYNCED.name)
                     }
                 }

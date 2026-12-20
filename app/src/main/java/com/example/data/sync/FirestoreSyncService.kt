@@ -164,15 +164,44 @@ class FirestoreSyncService(
         val path = "users/${person.userId}/people/${person.id}"
         return try {
             val uid = requireUserId(person.userId)
-            db.collection("users").document(uid)
+            val docRef = db.collection("users").document(uid)
                 .collection("people").document(person.id)
-                .set(person.toFirestoreCreateMap())
-                .await()
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val updateMap = mutableMapOf<String, Any>(
+                    "ledgerType" to person.ledgerType.name,
+                    "name" to person.name.trim().ifBlank { "Unnamed" }.take(100),
+                    "relationshipType" to person.relationshipType.name,
+                    "archived" to person.archived,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                val cleanPhone = person.phone?.trim()?.takeIf { it.isNotBlank() }?.take(30)
+                if (cleanPhone != null) {
+                    updateMap["phone"] = cleanPhone
+                } else if (existing.contains("phone")) {
+                    updateMap["phone"] = FieldValue.delete()
+                }
+                val cleanLimit = person.creditLimitMinor?.coerceAtLeast(0L)
+                if (cleanLimit != null) {
+                    updateMap["creditLimitMinor"] = cleanLimit
+                } else if (existing.contains("creditLimitMinor")) {
+                    updateMap["creditLimitMinor"] = FieldValue.delete()
+                }
+                val cleanNotes = person.notes?.trim()?.takeIf { it.isNotBlank() }?.take(500)
+                if (cleanNotes != null) {
+                    updateMap["notes"] = cleanNotes
+                } else if (existing.contains("notes")) {
+                    updateMap["notes"] = FieldValue.delete()
+                }
+                docRef.update(updateMap).await()
+            } else {
+                docRef.set(person.toFirestoreCreateMap()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -181,15 +210,25 @@ class FirestoreSyncService(
         val path = "users/${debt.userId}/debts/${debt.id}"
         return try {
             val uid = requireUserId(debt.userId)
-            db.collection("users").document(uid)
+            val docRef = db.collection("users").document(uid)
                 .collection("debts").document(debt.id)
-                .set(debt.toFirestoreCreateMap())
-                .await()
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val safePrincipal = debt.principalMinor.coerceAtLeast(1L)
+                val updateMap = mapOf(
+                    "remainingMinor" to debt.remainingMinor.coerceIn(0L, safePrincipal),
+                    "status" to debt.status.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updateMap).await()
+            } else {
+                docRef.set(debt.toFirestoreCreateMap()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -200,12 +239,18 @@ class FirestoreSyncService(
             val uid = requireUserId(debt.userId)
             val docRef = db.collection("users").document(uid)
                 .collection("debts").document(debt.id)
-            val updateMap = mapOf(
-                "remainingMinor" to debt.remainingMinor,
-                "status" to debt.status.name,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.update(updateMap).await()
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val safePrincipal = debt.principalMinor.coerceAtLeast(1L)
+                val updateMap = mapOf(
+                    "remainingMinor" to debt.remainingMinor.coerceIn(0L, safePrincipal),
+                    "status" to debt.status.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.update(updateMap).await()
+            } else {
+                docRef.set(debt.toFirestoreCreateMap()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -219,15 +264,27 @@ class FirestoreSyncService(
         val path = "users/${tx.userId}/transactions/${tx.id}"
         return try {
             val uid = requireUserId(tx.userId)
-            db.collection("users").document(uid)
+            val docRef = db.collection("users").document(uid)
                 .collection("transactions").document(tx.id)
-                .set(tx.toFirestoreCreateMap())
-                .await()
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val alreadyReversed = existing.getBoolean("reversed") == true
+                if (tx.reversed && !alreadyReversed) {
+                    val updateMap = buildMap<String, Any> {
+                        put("reversed", true)
+                        if (!tx.notes.isNullOrBlank()) put("notes", tx.notes.trim().take(500))
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.update(updateMap).await()
+                }
+            } else {
+                docRef.set(tx.toFirestoreCreateMap()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -236,15 +293,22 @@ class FirestoreSyncService(
         val path = "users/${tx.userId}/transactions/${tx.id}"
         return try {
             val uid = requireUserId(tx.userId)
-            val updateMap = buildMap<String, Any> {
-                put("reversed", true)
-                if (!tx.notes.isNullOrBlank()) put("notes", tx.notes.take(500))
-                put("updatedAt", FieldValue.serverTimestamp())
-            }
-            db.collection("users").document(uid)
+            val docRef = db.collection("users").document(uid)
                 .collection("transactions").document(tx.id)
-                .update(updateMap)
-                .await()
+            val existing = docRef.get().await()
+            if (existing.exists()) {
+                val alreadyReversed = existing.getBoolean("reversed") == true
+                if (!alreadyReversed) {
+                    val updateMap = buildMap<String, Any> {
+                        put("reversed", true)
+                        if (!tx.notes.isNullOrBlank()) put("notes", tx.notes.trim().take(500))
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
+                    docRef.update(updateMap).await()
+                }
+            } else {
+                docRef.set(tx.copy(reversed = true).toFirestoreCreateMap()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

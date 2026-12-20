@@ -96,7 +96,10 @@ fun CloudSyncAndSharingScreen(
     onInviteMember: (ledgerId: String, ownerUserId: String, email: String, role: SharedLedgerRole) -> Unit,
     onRevokeMember: (ledgerId: String, memberUid: String) -> Unit,
     onToggleAiConsent: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    authBusy: Boolean = false,
+    authErrorMessage: String? = null,
+    onDismissAuthError: () -> Unit = {}
 ) {
     val p8 = strings.p8
     var showCreateLedgerDialog by remember { mutableStateOf(false) }
@@ -176,14 +179,42 @@ fun CloudSyncAndSharingScreen(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                             )
+                            if (!authErrorMessage.isNullOrBlank()) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    onClick = onDismissAuthError,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("cloud_auth_error_banner")
+                                ) {
+                                    Text(
+                                        text = authErrorMessage,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = onConnectGoogle,
+                                enabled = !authBusy,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("cloud_connect_google_button")
                             ) {
-                                Text(p8.connectGoogleButton)
+                                if (authBusy) {
+                                    androidx.compose.material3.CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(strings.authLoadingLabel)
+                                } else {
+                                    Text(p8.connectGoogleButton)
+                                }
                             }
                         }
                     }

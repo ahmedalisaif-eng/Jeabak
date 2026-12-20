@@ -191,6 +191,7 @@ fun JeebakAppRoot(
     )
 
     val preferences by prefsViewModel.preferences.collectAsStateWithLifecycle()
+    val preferencesLoaded by prefsViewModel.preferencesLoaded.collectAsStateWithLifecycle()
     val currentUser by authViewModel.currentUser.collectAsStateWithLifecycle()
     val authBusy by authViewModel.authBusy.collectAsStateWithLifecycle()
     val authError by authViewModel.authError.collectAsStateWithLifecycle()
@@ -229,8 +230,10 @@ fun JeebakAppRoot(
         }
     }
 
-    LaunchedEffect(Unit) {
-        authViewModel.attemptSilentSignInOnce(activityContext)
+    LaunchedEffect(preferencesLoaded, isAppLocked, preferences.localOnlyMode, currentUser) {
+        if (preferencesLoaded && !isAppLocked && !preferences.localOnlyMode && currentUser == null) {
+            authViewModel.attemptSilentSignInOnce(activityContext, localOnlyMode = preferences.localOnlyMode)
+        }
     }
 
     CompositionLocalProvider(
@@ -300,12 +303,15 @@ fun JeebakAppRoot(
                                         isAppLocked = true
                                     }
                                 },
-                                onConnectGoogle = { authViewModel.signInWithGoogle(activityContext) },
+                                onConnectGoogle = { authViewModel.signInWithGoogle(activityContext, isArabic) },
                                 onSignOut = {
                                     WidgetSnapshotStore.clear(context)
                                     prefsViewModel.setLocalOnlyMode(false)
                                     authViewModel.signOut(activityContext)
-                                }
+                                },
+                                authBusy = authBusy,
+                                authError = authError,
+                                onDismissAuthError = { authViewModel.dismissError() }
                             )
                         }
                     }
@@ -331,11 +337,14 @@ fun JeebakAppRoot(
                                         isAppLocked = true
                                     }
                                 },
-                                onConnectGoogle = { authViewModel.signInWithGoogle(activityContext) },
+                                onConnectGoogle = { authViewModel.signInWithGoogle(activityContext, isArabic) },
                                 onSignOut = {
                                     WidgetSnapshotStore.clear(context)
                                     prefsViewModel.setLocalOnlyMode(false)
-                                }
+                                },
+                                authBusy = authBusy,
+                                authError = authError,
+                                onDismissAuthError = { authViewModel.dismissError() }
                             )
                         }
                     }
@@ -347,7 +356,7 @@ fun JeebakAppRoot(
                             onToggleLanguage = { prefsViewModel.toggleLanguage() },
                             onContinueWithGoogle = {
                                 prefsViewModel.setLocalOnlyMode(false)
-                                authViewModel.signInWithGoogle(activityContext)
+                                authViewModel.signInWithGoogle(activityContext, isArabic)
                             },
                             onContinueLocally = { prefsViewModel.setLocalOnlyMode(true) },
                             onDismissError = { authViewModel.dismissError() }
@@ -376,7 +385,10 @@ private fun AuthenticatedLedgerShell(
     onPinStateChanged: () -> Unit,
     onLockNow: () -> Unit,
     onConnectGoogle: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    authBusy: Boolean = false,
+    authError: String? = null,
+    onDismissAuthError: () -> Unit = {}
 ) {
     val appContext = LocalContext.current.applicationContext
     val dbInstance = remember(appContext) { AppDatabase.getInstance(appContext) }
@@ -1319,7 +1331,10 @@ private fun AuthenticatedLedgerShell(
                                 onSelectSharedLedger = { ledger -> ledgerViewModel.loadSharedLedgerDetails(ledger) },
                                 onInviteMember = { lId, ownerUid, email, role -> ledgerViewModel.inviteSharedMember(lId, ownerUid, email, role) },
                                 onRevokeMember = { lId, mUid -> ledgerViewModel.revokeSharedMember(lId, mUid) },
-                                onToggleAiConsent = { prefsViewModel.setAiDataConsentGranted(it) }
+                                onToggleAiConsent = { prefsViewModel.setAiDataConsentGranted(it) },
+                                authBusy = authBusy,
+                                authErrorMessage = authError,
+                                onDismissAuthError = onDismissAuthError
                             )
                         }
 

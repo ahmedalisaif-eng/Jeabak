@@ -174,12 +174,19 @@ class QueuedSyncEngine(
 
         enqueueAllPendingRecords(userId, nowMillis)
 
-        // Push bounded FIFO batch (Spark/free-tier quota guard)
+        // Push bounded FIFO batch sorted in FK dependency order (PERSON -> DEBT -> TRANSACTION)
         val batch = syncDao.getRunnableBatch(
             userId = userId,
             nowMillis = nowMillis,
             limit = CloudPrivacyPolicy.MAX_OPS_PER_SYNC_BATCH
-        )
+        ).sortedBy { entry ->
+            when (SyncEntityType.fromRaw(entry.entityType)) {
+                SyncEntityType.USER_PROFILE -> 0
+                SyncEntityType.PERSON -> 1
+                SyncEntityType.DEBT -> 2
+                SyncEntityType.TRANSACTION -> 3
+            }
+        }
         var succeeded = 0
         var failed = 0
         var lastError: String? = null

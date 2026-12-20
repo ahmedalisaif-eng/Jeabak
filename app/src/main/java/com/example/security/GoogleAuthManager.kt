@@ -10,13 +10,16 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -57,12 +60,18 @@ class GoogleAuthManager(
         private const val TAG = "JeebakAuth"
     }
 
+    private fun resolveWebClientId(context: Context): String? {
+        val raw = runCatching { context.getString(R.string.default_web_client_id).trim() }.getOrNull()
+        return raw?.takeIf { it.isNotBlank() && it.contains(".apps.googleusercontent.com") }
+    }
+
     suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
         firebaseAuth.currentUser?.let { return it }
         val activity = context.findActivity() ?: return null
+        val clientId = resolveWebClientId(activity) ?: return null
         return try {
             val googleIdOption = GetGoogleIdOption.Builder()
-                .setServerClientId(activity.getString(R.string.default_web_client_id))
+                .setServerClientId(clientId)
                 .setFilterByAuthorizedAccounts(true)
                 .setAutoSelectEnabled(true)
                 .build()
@@ -83,25 +92,29 @@ class GoogleAuthManager(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: NoCredentialException) {
-            Log.d(TAG, "No authorized Google credential cached for auto sign-in", e)
+        } catch (_: NoCredentialException) {
             null
-        } catch (e: GetCredentialCancellationException) {
-            Log.d(TAG, "Auto sign-in cancelled", e)
+        } catch (_: GetCredentialCancellationException) {
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Auto sign-in unavailable", e)
+            Log.w(TAG, "Auto sign-in unavailable: ${e.javaClass.simpleName}")
             null
         }
     }
 
-    suspend fun signInWithGoogle(context: Context): AuthActionResult {
+    suspend fun signInWithGoogle(context: Context, isArabic: Boolean = true): AuthActionResult {
         val activity = context.findActivity()
-            ?: return AuthActionResult.Error("Unable to resolve an active screen for Google Sign-In.")
+            ?: return AuthActionResult.Error(
+                if (isArabic) "تعذر فتح شاشة تسجيل الدخول. أعد فتح التطبيق وحاول مجددًا."
+                else "Unable to resolve an active screen for Google Sign-In."
+            )
+        val clientId = resolveWebClientId(activity)
+            ?: return AuthActionResult.Error(
+                if (isArabic) "إعداد تسجيل الدخول بحساب Google غير مكتمل. يمكنك المتابعة في الوضع المحلي حاليًا."
+                else "Google Sign-In configuration is missing. You can continue in local-only mode."
+            )
         return try {
-            val signInOption = GetSignInWithGoogleOption.Builder(
-                activity.getString(R.string.default_web_client_id)
-            ).build()
+            val signInOption = GetSignInWithGoogleOption.Builder(clientId).build()
             val request = GetCredentialRequest.Builder()
                 .addCredentialOption(signInOption)
                 .build()
@@ -114,25 +127,54 @@ class GoogleAuthManager(
                 val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
                 val authResult = firebaseAuth.signInWithCredential(firebaseCred).await()
                 val signedInUser = authResult.user
-                    ?: return AuthActionResult.Error("Google sign-in completed without a user profile.")
+                    ?: return AuthActionResult.Error(
+                        if (isArabic) "اكتمل تسجيل الدخول دون بيانات مستخدم. حاول مرة أخرى."
+                        else "Google sign-in completed without a user profile."
+                    )
                 AuthActionResult.Success(signedInUser)
             } else {
-                AuthActionResult.Error("Unsupported credential type returned by Google Identity.")
+                AuthActionResult.Error(
+                    if (isArabic) "نوع بيانات الاعتماد غير مدعوم من خدمات Google."
+                    else "Unsupported credential type returned by Google Identity."
+                )
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google sign-in cancelled by user", e)
+        } catch (_: GetCredentialCancellationException) {
             AuthActionResult.Cancelled
-        } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google account available on device", e)
-            AuthActionResult.Error("No Google account found on this device. Add a Google account in device settings and try again.")
+        } catch (_: NoCredentialException) {
+            AuthActionResult.Error(
+                if (isArabic) "لا يوجد حساب Google متاح على هذا الجهاز. أضف حسابًا من إعدادات الجهاز ثم أعد المحاولة."
+                else "No Google account found on this device. Add a Google account in device settings and try again."
+            )
+        } catch (_: GetCredentialUnsupportedException) {
+            AuthActionResult.Error(
+                if (isArabic) "خدمات Google Play غير مدعومة أو تحتاج تحديثًا على هذا الجهاز. يمكنك استخدام الوضع المحلي."
+                else "Google Play services are unsupported or need updating on this device. You can use local-only mode."
+            )
+        } catch (_: FirebaseNetworkException) {
+            AuthActionResult.Error(
+                if (isArabic) "تعذر الاتصال بالإنترنت. تحقق من الشبكة أو تابع في الوضع المحلي."
+                else "Network connection unavailable. Check your connection or continue locally."
+            )
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "Firebase auth failed: code=${e.errorCode}")
+            AuthActionResult.Error(
+                if (isArabic) "تعذر التحقق من حساب Google (${e.errorCode}). حاول مرة أخرى."
+                else "Unable to verify Google account (${e.errorCode}). Please try again."
+            )
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager sign-in error", e)
-            AuthActionResult.Error(e.errorMessage?.toString() ?: "Google sign-in failed.")
+            Log.e(TAG, "Credential Manager error: type=${e.type}")
+            AuthActionResult.Error(
+                if (isArabic) "تعذر إتمام تسجيل الدخول بحساب Google. تأكد من تحديث خدمات Google Play وحاول مجددًا."
+                else (e.errorMessage?.toString() ?: "Google sign-in failed. Please try again.")
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Firebase Google sign-in error", e)
-            AuthActionResult.Error(e.localizedMessage ?: "Authentication error occurred.")
+            Log.e(TAG, "Sign-in error: ${e.javaClass.simpleName}")
+            AuthActionResult.Error(
+                if (isArabic) "حدث خطأ أثناء تسجيل الدخول. حاول مرة أخرى أو تابع في الوضع المحلي."
+                else "Authentication error occurred. Please try again or continue locally."
+            )
         }
     }
 
@@ -141,7 +183,7 @@ class GoogleAuthManager(
             try {
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to clear credential state on sign-out", e)
+                Log.w(TAG, "Failed to clear credential state on sign-out: ${e.javaClass.simpleName}")
             }
             firebaseAuth.signOut()
         }
