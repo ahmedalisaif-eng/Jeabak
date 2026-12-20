@@ -6,13 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.security.AuthActionResult
 import com.example.security.GoogleAuthManager
 import com.example.security.authStateFlow
-import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -20,10 +19,14 @@ class AuthViewModel(
     private val authManager: GoogleAuthManager = GoogleAuthManager()
 ) : ViewModel() {
 
-    val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow().stateIn(
+    private val resolvedAuth = authManager.getFirebaseAuth()
+
+    val currentUser: StateFlow<FirebaseUser?> = (
+        resolvedAuth?.authStateFlow() ?: flowOf(null)
+    ).stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = Firebase.auth.currentUser
+        initialValue = runCatching { resolvedAuth?.currentUser }.getOrNull()
     )
 
     private val _authBusy = MutableStateFlow(false)

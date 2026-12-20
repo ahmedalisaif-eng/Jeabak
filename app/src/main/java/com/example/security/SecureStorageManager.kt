@@ -100,11 +100,15 @@ class SecureStorageManager(
     }
 
     private fun getDecrypted(key: String): String? {
-        val raw = prefs.getString(key, null) ?: return null
-        return cipher.decrypt(raw)
+        return runCatching {
+            val raw = prefs.getString(key, null) ?: return null
+            cipher.decrypt(raw)
+        }.getOrNull()
     }
 
-    fun hasPinConfigured(): Boolean = !getDecrypted(KEY_PIN_VERIFIER).isNullOrBlank()
+    fun hasPinConfigured(): Boolean = runCatching {
+        !getDecrypted(KEY_PIN_VERIFIER).isNullOrBlank()
+    }.getOrDefault(false)
 
     fun saveNewPin(pinChars: CharArray): Result<Unit> {
         val raw = String(pinChars)
@@ -118,14 +122,18 @@ class SecureStorageManager(
             putEncrypted(KEY_PIN_VERIFIER, verifier)
             resetLockout()
             Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
         } finally {
             pinChars.fill('\u0000')
         }
     }
 
     fun clearPin() {
-        putEncrypted(KEY_PIN_VERIFIER, null)
-        resetLockout()
+        runCatching {
+            putEncrypted(KEY_PIN_VERIFIER, null)
+            resetLockout()
+        }
     }
 
     fun getFailedAttempts(): Int = getDecrypted(KEY_FAILED_ATTEMPTS)?.toIntOrNull() ?: 0

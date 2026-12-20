@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -13,7 +14,9 @@ import com.example.domain.model.LedgerFilter
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.UsageMode
 import com.example.domain.security.AppLockTimeout
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.jeebakDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -78,7 +81,11 @@ class UserPreferencesRepository(private val dataStore: DataStore<Preferences>) {
         val LAST_BACKUP_SIZE_BYTES = longPreferencesKey("last_backup_size_bytes")
     }
 
-    val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
+    val preferencesFlow: Flow<UserPreferences> = dataStore.data
+        .catch { err ->
+            if (err is IOException) emit(emptyPreferences()) else throw err
+        }
+        .map { prefs ->
         UserPreferences(
             languageTag = prefs[Keys.LANGUAGE_TAG] ?: "ar",
             hideBalances = prefs[Keys.HIDE_BALANCES] ?: false,

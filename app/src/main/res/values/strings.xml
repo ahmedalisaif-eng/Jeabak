@@ -16,5 +16,4 @@
     <string name="widget_credit_desc">Active credit limit utilization and warning alerts</string>
     <string name="widget_allowance_name">JEEBAK Daily Allowance</string>
     <string name="widget_allowance_desc">Remaining daily spending allowance from your active plan</string>
-    <string name="default_web_client_id">TEMPORARY_WEB_CLIENT_ID</string>
 </resources>

@@ -17,6 +17,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
@@ -54,11 +55,26 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
 }
 
 class GoogleAuthManager(
-    private val firebaseAuth: FirebaseAuth = Firebase.auth
+    private val firebaseAuthOverride: FirebaseAuth? = null,
+    private val appContext: Context? = null
 ) {
     companion object {
         private const val TAG = "JeebakAuth"
+
+        fun resolveFirebaseAuth(context: Context?): FirebaseAuth? {
+            return runCatching {
+                if (context != null && FirebaseApp.getApps(context.applicationContext).isEmpty()) {
+                    FirebaseApp.initializeApp(context.applicationContext)
+                }
+                Firebase.auth
+            }.onFailure { err ->
+                Log.w(TAG, "FirebaseAuth unavailable: ${err.javaClass.simpleName}")
+            }.getOrNull()
+        }
     }
+
+    fun getFirebaseAuth(context: Context? = appContext): FirebaseAuth? =
+        firebaseAuthOverride ?: resolveFirebaseAuth(context)
 
     private fun resolveWebClientId(context: Context): String? {
         val raw = runCatching { context.getString(R.string.default_web_client_id).trim() }.getOrNull()
@@ -66,7 +82,8 @@ class GoogleAuthManager(
     }
 
     suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-        firebaseAuth.currentUser?.let { return it }
+        val auth = getFirebaseAuth(context) ?: return null
+        auth.currentUser?.let { return it }
         val activity = context.findActivity() ?: return null
         val clientId = resolveWebClientId(activity) ?: return null
         return try {
@@ -85,7 +102,7 @@ class GoogleAuthManager(
             ) {
                 val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
                 val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
-                val authResult = firebaseAuth.signInWithCredential(firebaseCred).await()
+                val authResult = auth.signInWithCredential(firebaseCred).await()
                 authResult.user
             } else {
                 null
@@ -103,6 +120,11 @@ class GoogleAuthManager(
     }
 
     suspend fun signInWithGoogle(context: Context, isArabic: Boolean = true): AuthActionResult {
+        val auth = getFirebaseAuth(context)
+            ?: return AuthActionResult.Error(
+                if (isArabic) "خدمات تسجيل الدخول السحابي غير مهيأة في هذه النسخة. يمكنك المتابعة في الوضع المحلي بأمان."
+                else "Cloud sign-in is not configured in this build. You can continue safely in local-only mode."
+            )
         val activity = context.findActivity()
             ?: return AuthActionResult.Error(
                 if (isArabic) "تعذر فتح شاشة تسجيل الدخول. أعد فتح التطبيق وحاول مجددًا."
@@ -125,7 +147,7 @@ class GoogleAuthManager(
             ) {
                 val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
                 val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
-                val authResult = firebaseAuth.signInWithCredential(firebaseCred).await()
+                val authResult = auth.signInWithCredential(firebaseCred).await()
                 val signedInUser = authResult.user
                     ?: return AuthActionResult.Error(
                         if (isArabic) "اكتمل تسجيل الدخول دون بيانات مستخدم. حاول مرة أخرى."
@@ -185,7 +207,7 @@ class GoogleAuthManager(
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to clear credential state on sign-out: ${e.javaClass.simpleName}")
             }
-            firebaseAuth.signOut()
+            runCatching { getFirebaseAuth(context)?.signOut() }
         }
     }
 }

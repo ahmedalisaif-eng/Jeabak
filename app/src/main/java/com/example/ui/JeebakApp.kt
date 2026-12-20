@@ -75,6 +75,7 @@ import com.example.domain.sync.CloudPrivacyPolicy
 import com.example.notifications.ReminderScheduler
 import com.example.security.BiometricAuthHelper
 import com.example.security.BiometricAvailability
+import com.example.security.GoogleAuthManager
 import com.example.security.SecureStorageManager
 import com.example.security.findActivity
 import com.example.widgets.WidgetDeepLinks
@@ -186,7 +187,7 @@ fun JeebakAppRoot(
     )
     val authViewModel: AuthViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { AuthViewModel() }
+            initializer { AuthViewModel(GoogleAuthManager(appContext = context)) }
         }
     )
 
@@ -400,7 +401,7 @@ private fun AuthenticatedLedgerShell(
         factory = viewModelFactory {
             initializer {
                 val db = AppDatabase.getInstance(appContext)
-                val syncService = if (isLocalOnly) null else FirestoreSyncService(appContext)
+                val syncService = if (isLocalOnly) null else runCatching { FirestoreSyncService(appContext) }.getOrNull()
                 val queueEngine = if (isLocalOnly || syncService == null) {
                     null
                 } else {
@@ -410,7 +411,7 @@ private fun AuthenticatedLedgerShell(
                         transport = FirestoreCloudSyncTransport(syncService)
                     )
                 }
-                val sharedService = if (isLocalOnly) null else SharedLedgerService(appContext)
+                val sharedService = if (isLocalOnly) null else runCatching { SharedLedgerService(appContext) }.getOrNull()
                 val ledgerService = FinancialLedgerService(db)
                 val extendedRepo = ExtendedLedgerRoomRepository(db.extendedLedgerDao(), db.ledgerDao(), db.coreReferenceDao())
                 val coreRefRepo = CoreReferenceRoomRepository(db.coreReferenceDao())
@@ -589,7 +590,7 @@ private fun AuthenticatedLedgerShell(
         preferences.languageTag
     ) {
         delay(250L)
-        WidgetSnapshotUpdater.refreshAll(appContext, userId)
+        runCatching { WidgetSnapshotUpdater.refreshAll(appContext, userId) }
     }
 
     val defaultLedgerType = if (preferences.usageMode == UsageMode.BUSINESS) {
