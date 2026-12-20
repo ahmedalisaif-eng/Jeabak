@@ -1,0 +1,71 @@
+package com.example.ui.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.security.AuthActionResult
+import com.example.security.GoogleAuthManager
+import com.example.security.authStateFlow
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class AuthViewModel(
+    private val authManager: GoogleAuthManager = GoogleAuthManager()
+) : ViewModel() {
+
+    val currentUser: StateFlow<FirebaseUser?> = Firebase.auth.authStateFlow().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = Firebase.auth.currentUser
+    )
+
+    private val _authBusy = MutableStateFlow(false)
+    val authBusy: StateFlow<Boolean> = _authBusy.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    private var silentSignInAttempted = false
+
+    fun attemptSilentSignInOnce(context: Context) {
+        if (silentSignInAttempted || currentUser.value != null) return
+        silentSignInAttempted = true
+        viewModelScope.launch {
+            authManager.attemptAutoSignIn(context)
+        }
+    }
+
+    fun signInWithGoogle(context: Context) {
+        if (_authBusy.value) return
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            when (val result = authManager.signInWithGoogle(context)) {
+                is AuthActionResult.Success -> Unit
+                AuthActionResult.Cancelled -> Unit
+                is AuthActionResult.Error -> _authError.value = result.message
+            }
+            _authBusy.value = false
+        }
+    }
+
+    fun dismissError() {
+        _authError.value = null
+    }
+
+    fun signOut(context: Context) {
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            authManager.signOut(context)
+            _authBusy.value = false
+        }
+    }
+}

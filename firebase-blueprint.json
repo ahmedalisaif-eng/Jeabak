@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated JEEBAK user ledger preferences and profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "email": { "type": "string", "description": "Optional user email." },
+        "currencyCode": { "type": "string", "description": "Default currency ISO code (e.g. SAR)." },
+        "usageMode": { "type": "string", "enum": ["PERSONAL", "BUSINESS", "BOTH"] },
+        "languageTag": { "type": "string", "enum": ["ar", "en"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on create." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "currencyCode", "usageMode", "languageTag", "createdAt", "updatedAt"]
+    },
+    "Person": {
+      "title": "Person",
+      "description": "Counterparty (client, supplier, or personal contact) in user's private ledger.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ledgerType": { "type": "string", "enum": ["PERSONAL", "BUSINESS"] },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "relationshipType": { "type": "string", "enum": ["CLIENT", "SUPPLIER", "PERSONAL"] },
+        "creditLimitMinor": { "type": "integer", "description": "Optional credit limit in minor currency units." },
+        "notes": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ledgerType", "name", "relationshipType", "archived", "createdAt", "updatedAt"]
+    },
+    "Debt": {
+      "title": "Debt",
+      "description": "Individual receivable or payable debt record linked to a Person.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ledgerType": { "type": "string", "enum": ["PERSONAL", "BUSINESS"] },
+        "personId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["RECEIVABLE", "PAYABLE"] },
+        "title": { "type": "string" },
+        "principalMinor": { "type": "integer", "description": "Original principal in minor units." },
+        "remainingMinor": { "type": "integer", "description": "Current remaining amount in minor units." },
+        "status": { "type": "string", "enum": ["ACTIVE", "PARTIAL", "SETTLED", "OVERDUE"] },
+        "dueDateMillis": { "type": "integer" },
+        "notes": { "type": "string" },
+        "hasInstallments": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ledgerType", "personId", "direction", "title", "principalMinor", "remainingMinor", "status", "hasInstallments", "createdAt", "updatedAt"]
+    },
+    "LedgerTransaction": {
+      "title": "LedgerTransaction",
+      "description": "Immutable financial ledger entry (debt creation, payment, settlement, or reversal).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ledgerType": { "type": "string", "enum": ["PERSONAL", "BUSINESS"] },
+        "personId": { "type": "string" },
+        "debtId": { "type": "string" },
+        "type": { "type": "string", "enum": ["DEBT_CREATED", "PAYMENT_RECEIVED", "PAYMENT_MADE", "SETTLEMENT", "REVERSAL"] },
+        "amountMinor": { "type": "integer" },
+        "paymentMethod": { "type": "string", "enum": ["BANK_TRANSFER", "CASH", "MADA_CARD", "OTHER"] },
+        "balanceAfterMinor": { "type": "integer" },
+        "referenceCode": { "type": "string" },
+        "notes": { "type": "string" },
+        "occurredAtMillis": { "type": "integer" },
+        "reversed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "ledgerType", "personId", "debtId", "type", "amountMinor", "paymentMethod", "balanceAfterMinor", "referenceCode", "occurredAtMillis", "reversed", "createdAt", "updatedAt"]
+    },
+    "SharedLedger": {
+      "title": "SharedLedger",
+      "description": "Optional shared ledger (off by default) with bounded memberUids and RBAC roles map.",
+      "type": "object",
+      "properties": {
+        "ownerUserId": { "type": "string" },
+        "name": { "type": "string" },
+        "currencyCode": { "type": "string" },
+        "memberUids": { "type": "array", "description": "Bounded list (max 20) for zero-cost rule-side list filtering." },
+        "roles": { "type": "object", "description": "Map of UID -> OWNER|MANAGER|EDITOR|VIEWER." },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUserId", "name", "currencyCode", "memberUids", "roles", "archived", "createdAt", "updatedAt"]
+    },
+    "SharedLedgerMember": {
+      "title": "SharedLedgerMember",
+      "description": "Membership profile and role status inside an optional shared ledger.",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "memberUid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "MANAGER", "EDITOR", "VIEWER"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+        "invitedByUserId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "revokedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "ownerUserId", "memberUid", "email", "displayName", "role", "status", "invitedByUserId", "createdAt", "updatedAt"]
+    },
+    "SharedLedgerInvite": {
+      "title": "SharedLedgerInvite",
+      "description": "Invitation to join a shared ledger with MANAGER, EDITOR, or VIEWER role (never OWNER).",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string" },
+        "ownerUserId": { "type": "string" },
+        "inviteEmail": { "type": "string" },
+        "role": { "type": "string", "enum": ["MANAGER", "EDITOR", "VIEWER"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
+        "invitedByUserId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "ownerUserId", "inviteEmail", "role", "status", "invitedByUserId", "createdAt", "updatedAt"]
+    },
+    "SharedAuditLog": {
+      "title": "SharedAuditLog",
+      "description": "Append-only immutable audit log entry for shared ledger changes.",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string" },
+        "actorUserId": { "type": "string" },
+        "action": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "actorUserId", "action", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner profile and preferences (strictly private)."
+    },
+    "/users/{userId}/people/{personId}": {
+      "schema": { "$ref": "#/entities/Person" },
+      "description": "User-scoped counterparties and credit limits (strictly private)."
+    },
+    "/users/{userId}/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/Debt" },
+      "description": "User-scoped receivables and payables (strictly private)."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/LedgerTransaction" },
+      "description": "User-scoped immutable ledger transaction entries (strictly private)."
+    },
+    "/sharedLedgers/{ledgerId}": {
+      "schema": { "$ref": "#/entities/SharedLedger" },
+      "description": "Optional shared ledger container (off by default)."
+    },
+    "/sharedLedgers/{ledgerId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/SharedLedgerMember" },
+      "description": "Shared ledger members and RBAC roles."
+    },
+    "/sharedLedgers/{ledgerId}/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/SharedLedgerInvite" },
+      "description": "Shared ledger invitations."
+    },
+    "/sharedLedgers/{ledgerId}/auditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/SharedAuditLog" },
+      "description": "Append-only shared ledger audit trail."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "JEEBAK جيبك",
+  "description": "Arabic-first RTL and bilingual personal and small-business debt, credit-limit, installment, and financial planning ledger app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

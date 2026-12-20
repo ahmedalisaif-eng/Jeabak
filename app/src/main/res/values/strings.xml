@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">JEEBAK جيبك</string>
+    <string name="brand_ar">جيبك</string>
+    <string name="brand_en">JEEBAK</string>
+    <string name="currency_symbol_ar">ر.س</string>
+    <string name="currency_symbol_en">SAR</string>
+    <string name="notification_channel_reminders_name">Reminders &amp; Promises</string>
+    <string name="notification_channel_reminders_desc">Upcoming debts, installments, payment promises, and credit limit warnings</string>
+    <string name="widget_summary_name">JEEBAK Summary</string>
+    <string name="widget_summary_desc">Owed to me, I owe, and net balance respecting privacy settings</string>
+    <string name="widget_reminders_name">JEEBAK Reminders</string>
+    <string name="widget_reminders_desc">Upcoming due dates and active reminder alerts</string>
+    <string name="widget_quick_add_name">JEEBAK Quick Add</string>
+    <string name="widget_quick_add_desc">Instant shortcuts to add a debt, view debts, or add a person</string>
+    <string name="widget_credit_name">JEEBAK Credit Limits</string>
+    <string name="widget_credit_desc">Active credit limit utilization and warning alerts</string>
+    <string name="widget_allowance_name">JEEBAK Daily Allowance</string>
+    <string name="widget_allowance_desc">Remaining daily spending allowance from your active plan</string>
+</resources>

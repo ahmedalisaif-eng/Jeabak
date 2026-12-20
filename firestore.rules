@@ -1,0 +1,394 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidLedgerType(val) {
+      return val is string && val in ['PERSONAL', 'BUSINESS'];
+    }
+
+    function isValidSharedRole(val) {
+      return val is string && val in ['OWNER', 'MANAGER', 'EDITOR', 'VIEWER'];
+    }
+
+    function isValidInvitableRole(val) {
+      return val is string && val in ['MANAGER', 'EDITOR', 'VIEWER'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 6 &&
+             data.usageMode is string && data.usageMode in ['PERSONAL', 'BUSINESS', 'BOTH'] &&
+             data.languageTag is string && data.languageTag in ['ar', 'en'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPerson(data, userId) {
+      return data.userId == userId &&
+             isValidLedgerType(data.ledgerType) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             data.relationshipType is string && data.relationshipType in ['CLIENT', 'SUPPLIER', 'PERSONAL'] &&
+             (!('creditLimitMinor' in data) || (data.creditLimitMinor is int && data.creditLimitMinor >= 0 && data.creditLimitMinor <= 100000000000)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.archived is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidDebt(data, userId) {
+      return data.userId == userId &&
+             isValidLedgerType(data.ledgerType) &&
+             isValidId(data.personId) &&
+             data.direction is string && data.direction in ['RECEIVABLE', 'PAYABLE'] &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.principalMinor is int && data.principalMinor > 0 && data.principalMinor <= 100000000000 &&
+             data.remainingMinor is int && data.remainingMinor >= 0 && data.remainingMinor <= data.principalMinor &&
+             data.status is string && data.status in ['ACTIVE', 'PARTIAL', 'SETTLED', 'OVERDUE'] &&
+             (!('dueDateMillis' in data) || (data.dueDateMillis is int && data.dueDateMillis > 0)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.hasInstallments is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTransaction(data, userId) {
+      return data.userId == userId &&
+             isValidLedgerType(data.ledgerType) &&
+             isValidId(data.personId) &&
+             isValidId(data.debtId) &&
+             data.type is string && data.type in ['DEBT_CREATED', 'PAYMENT_RECEIVED', 'PAYMENT_MADE', 'SETTLEMENT', 'REVERSAL'] &&
+             data.amountMinor is int && data.amountMinor > 0 && data.amountMinor <= 100000000000 &&
+             data.paymentMethod is string && data.paymentMethod in ['BANK_TRANSFER', 'CASH', 'MADA_CARD', 'OTHER'] &&
+             data.balanceAfterMinor is int && data.balanceAfterMinor >= 0 && data.balanceAfterMinor <= 100000000000 &&
+             data.referenceCode is string && data.referenceCode.size() >= 2 && data.referenceCode.size() <= 32 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.occurredAtMillis is int && data.occurredAtMillis > 0 &&
+             data.reversed is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedLedger(data) {
+      return isValidId(data.ownerUserId) &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.currencyCode is string && data.currencyCode.size() >= 3 && data.currencyCode.size() <= 6 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 20 &&
+             data.memberUids[0] is string &&
+             data.ownerUserId in data.memberUids &&
+             data.roles is map &&
+             data.roles[data.ownerUserId] == 'OWNER' &&
+             data.archived is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedMember(data, ledgerId, memberUid) {
+      return data.ledgerId == ledgerId &&
+             isValidId(data.ownerUserId) &&
+             data.memberUid == memberUid &&
+             data.email is string && data.email.size() <= 120 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             isValidSharedRole(data.role) &&
+             data.status is string && data.status in ['ACTIVE', 'REVOKED'] &&
+             isValidId(data.invitedByUserId) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time &&
+             (!('revokedAt' in data) || (data.revokedAt is timestamp && data.revokedAt <= request.time));
+    }
+
+    function isValidSharedInvite(data, ledgerId) {
+      return data.ledgerId == ledgerId &&
+             isValidId(data.ownerUserId) &&
+             data.inviteEmail is string && data.inviteEmail.size() >= 5 && data.inviteEmail.size() <= 120 &&
+             isValidInvitableRole(data.role) &&
+             data.status is string && data.status in ['PENDING', 'ACCEPTED', 'REVOKED'] &&
+             isValidId(data.invitedByUserId) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSharedAuditLog(data, ledgerId) {
+      return data.ledgerId == ledgerId &&
+             isValidId(data.actorUserId) &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 48 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function sharedLedgerDoc(ledgerId) {
+      return get(/databases/$(database)/documents/sharedLedgers/$(ledgerId)).data;
+    }
+
+    function sharedLedgerDocAfter(ledgerId) {
+      return getAfter(/databases/$(database)/documents/sharedLedgers/$(ledgerId)).data;
+    }
+
+    function isSharedMember(ledgerId) {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/sharedLedgers/$(ledgerId)) &&
+             request.auth.uid in sharedLedgerDoc(ledgerId).memberUids;
+    }
+
+    function isSharedMemberAfter(ledgerId) {
+      return isSignedIn() &&
+             existsAfter(/databases/$(database)/documents/sharedLedgers/$(ledgerId)) &&
+             request.auth.uid in sharedLedgerDocAfter(ledgerId).memberUids;
+    }
+
+    function isSharedOwnerOrManager(ledgerId) {
+      return isSharedMember(ledgerId) &&
+             sharedLedgerDoc(ledgerId).roles[request.auth.uid] in ['OWNER', 'MANAGER'];
+    }
+
+    function isSharedOwner(ledgerId) {
+      return isSharedMember(ledgerId) &&
+             sharedLedgerDoc(ledgerId).ownerUserId == request.auth.uid;
+    }
+
+    // Strictly Private User Profile & Subcollections (isolated from shared ledgers)
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'currencyCode', 'usageMode', 'languageTag', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'currencyCode', 'usageMode', 'languageTag', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'currencyCode', 'usageMode', 'languageTag', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /people/{personId} {
+        allow get: if isOwner(userId) && isValidId(personId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(personId) &&
+                         incoming().keys().hasAll(['userId', 'ledgerType', 'name', 'relationshipType', 'archived', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'ledgerType', 'name', 'phone', 'relationshipType', 'creditLimitMinor', 'notes', 'archived', 'createdAt', 'updatedAt']) &&
+                         isValidPerson(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(personId) &&
+                         isValidPerson(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ledgerType', 'name', 'phone', 'relationshipType', 'creditLimitMinor', 'notes', 'archived', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(personId);
+      }
+
+      match /debts/{debtId} {
+        allow get: if isOwner(userId) && isValidId(debtId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(debtId) &&
+                         incoming().keys().hasAll(['userId', 'ledgerType', 'personId', 'direction', 'title', 'principalMinor', 'remainingMinor', 'status', 'hasInstallments', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'ledgerType', 'personId', 'direction', 'title', 'principalMinor', 'remainingMinor', 'status', 'dueDateMillis', 'notes', 'hasInstallments', 'createdAt', 'updatedAt']) &&
+                         isValidDebt(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/people/$(incoming().personId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(debtId) &&
+                         isValidDebt(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().personId == existing().personId &&
+                         incoming().direction == existing().direction &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['ledgerType', 'title', 'principalMinor', 'remainingMinor', 'status', 'dueDateMillis', 'notes', 'hasInstallments', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(debtId);
+      }
+
+      // Immutable Ledger Transactions: delete forbidden, reversal strictly monotonic false -> true
+      match /transactions/{transactionId} {
+        allow get: if isOwner(userId) && isValidId(transactionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         incoming().keys().hasAll(['userId', 'ledgerType', 'personId', 'debtId', 'type', 'amountMinor', 'paymentMethod', 'balanceAfterMinor', 'referenceCode', 'occurredAtMillis', 'reversed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'ledgerType', 'personId', 'debtId', 'type', 'amountMinor', 'paymentMethod', 'balanceAfterMinor', 'referenceCode', 'notes', 'occurredAtMillis', 'reversed', 'createdAt', 'updatedAt']) &&
+                         isValidTransaction(incoming(), userId) &&
+                         existsAfter(/databases/$(database)/documents/users/$(userId)/debts/$(incoming().debtId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().personId == existing().personId &&
+                         incoming().debtId == existing().debtId &&
+                         incoming().type == existing().type &&
+                         incoming().amountMinor == existing().amountMinor &&
+                         incoming().referenceCode == existing().referenceCode &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().reversed == false &&
+                         incoming().reversed == true &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['reversed', 'notes', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // Optional Shared Ledgers (off by default in client; strictly RBAC-enforced)
+    match /sharedLedgers/{ledgerId} {
+      allow get: if isSignedIn() && isValidId(ledgerId) && request.auth.uid in existing().memberUids;
+      // Zero get() cost list query — matches client .whereArrayContains("memberUids", uid)
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(ledgerId) &&
+                       incoming().keys().hasAll(['ownerUserId', 'name', 'currencyCode', 'memberUids', 'roles', 'archived', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerUserId', 'name', 'currencyCode', 'memberUids', 'roles', 'archived', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUserId == request.auth.uid &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().roles.keys().hasOnly([request.auth.uid]) &&
+                       isValidSharedLedger(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(ledgerId) &&
+                       isValidSharedLedger(incoming()) &&
+                       incoming().ownerUserId == existing().ownerUserId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action: Owner updates ledger metadata
+                         (existing().ownerUserId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'currencyCode', 'archived', 'updatedAt'])) ||
+                         // Action: Owner or Manager updates membership/revocation (owner remains OWNER)
+                         ((existing().ownerUserId == request.auth.uid || existing().roles[request.auth.uid] == 'MANAGER') &&
+                          incoming().roles[existing().ownerUserId] == 'OWNER' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'roles', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(ledgerId) && existing().ownerUserId == request.auth.uid;
+
+      match /members/{memberUid} {
+        allow get: if isSignedIn() && isValidId(memberUid) && isSharedMember(ledgerId);
+        allow list: if isSignedIn() && isSharedMember(ledgerId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         incoming().keys().hasAll(['ledgerId', 'ownerUserId', 'memberUid', 'email', 'displayName', 'role', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ledgerId', 'ownerUserId', 'memberUid', 'email', 'displayName', 'role', 'status', 'invitedByUserId', 'createdAt', 'updatedAt', 'revokedAt']) &&
+                         isValidSharedMember(incoming(), ledgerId, memberUid) && (
+                           // Owner creating initial OWNER membership atomically with ledger creation
+                           (memberUid == request.auth.uid &&
+                            incoming().ownerUserId == request.auth.uid &&
+                            incoming().role == 'OWNER' &&
+                            incoming().status == 'ACTIVE' &&
+                            sharedLedgerDocAfter(ledgerId).ownerUserId == request.auth.uid) ||
+                           // Owner or Manager adding a non-OWNER member
+                           (isSharedOwnerOrManager(ledgerId) &&
+                            incoming().role != 'OWNER' &&
+                            incoming().ownerUserId == sharedLedgerDoc(ledgerId).ownerUserId &&
+                            incoming().invitedByUserId == request.auth.uid)
+                         );
+
+        allow update: if isSignedIn() &&
+                         isValidId(memberUid) &&
+                         isValidSharedMember(incoming(), ledgerId, memberUid) &&
+                         incoming().ledgerId == existing().ledgerId &&
+                         incoming().ownerUserId == existing().ownerUserId &&
+                         incoming().memberUid == existing().memberUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().role != 'OWNER' && (
+                           // Owner can change non-owner role or revoke
+                           (isSharedOwner(ledgerId) &&
+                            incoming().role != 'OWNER' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'revokedAt', 'updatedAt'])) ||
+                           // Manager can only revoke EDITOR/VIEWER or update between EDITOR/VIEWER
+                           (isSharedOwnerOrManager(ledgerId) &&
+                            existing().role in ['EDITOR', 'VIEWER'] &&
+                            incoming().role in ['EDITOR', 'VIEWER'] &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'revokedAt', 'updatedAt']))
+                         );
+
+        allow delete: if false;
+      }
+
+      match /invites/{inviteId} {
+        allow get: if isSignedIn() && isValidId(inviteId) && isSharedOwnerOrManager(ledgerId);
+        allow list: if isSignedIn() && isSharedOwnerOrManager(ledgerId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(inviteId) &&
+                         isSharedOwnerOrManager(ledgerId) &&
+                         incoming().keys().hasAll(['ledgerId', 'ownerUserId', 'inviteEmail', 'role', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ledgerId', 'ownerUserId', 'inviteEmail', 'role', 'status', 'invitedByUserId', 'createdAt', 'updatedAt']) &&
+                         isValidSharedInvite(incoming(), ledgerId) &&
+                         incoming().ownerUserId == sharedLedgerDoc(ledgerId).ownerUserId &&
+                         incoming().invitedByUserId == request.auth.uid &&
+                         incoming().status == 'PENDING';
+
+        allow update: if isSignedIn() &&
+                         isValidId(inviteId) &&
+                         isSharedOwnerOrManager(ledgerId) &&
+                         isValidSharedInvite(incoming(), ledgerId) &&
+                         incoming().ledgerId == existing().ledgerId &&
+                         incoming().ownerUserId == existing().ownerUserId &&
+                         incoming().inviteEmail == existing().inviteEmail &&
+                         incoming().role == existing().role &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status == 'PENDING' &&
+                         incoming().status == 'REVOKED' &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Append-only immutable audit trail for shared ledgers
+      match /auditLogs/{auditId} {
+        allow get: if isSignedIn() && isValidId(auditId) && isSharedMember(ledgerId);
+        allow list: if isSignedIn() && isSharedMember(ledgerId);
+
+        allow create: if isSignedIn() &&
+                         isValidId(auditId) &&
+                         incoming().keys().hasAll(['ledgerId', 'actorUserId', 'action', 'targetId', 'summary', 'createdAt']) &&
+                         incoming().keys().hasOnly(['ledgerId', 'actorUserId', 'action', 'targetId', 'summary', 'createdAt']) &&
+                         isValidSharedAuditLog(incoming(), ledgerId) &&
+                         incoming().actorUserId == request.auth.uid &&
+                         (isSharedMember(ledgerId) || isSharedMemberAfter(ledgerId));
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}
